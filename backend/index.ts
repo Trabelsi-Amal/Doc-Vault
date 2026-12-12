@@ -6,6 +6,8 @@ import documentRoutes from './routes/documents.js';
 import adminRoutes from './routes/admin.js';
 import { db } from '../database/db.js';
 import { loadMasterKey } from '../security/runtimeKeys.js';
+import { installObservability } from './observability.js'; // 4.7 (Amal)
+import { installShareLinkGuard } from './shareLinkGuard.js'; // faille 6 (Amal)
 
 // 4.4: the master key is supplied at runtime (mounted secret file); startup fails without it.
 const masterKey = loadMasterKey();
@@ -20,6 +22,8 @@ const containerLab = process.env.DOCVAULT_DOCKER_LAB === 'true';
 if (!['127.0.0.1', '::1', 'localhost'].includes(HOST) && !(containerLab && HOST === '0.0.0.0')) {
   throw new Error('Pentest lab is restricted to loopback interfaces.');
 }
+
+installObservability(app, [installShareLinkGuard]); // 4.7 + faille 6 (Amal) : journaux JSON, /metrics, garde-fou des liens
 
 // INTENTIONAL LAB FLAWS: unrestricted CORS and omitted security response headers.
 app.use(cors({ origin: true, credentials: true }));
