@@ -1,0 +1,65 @@
+# 4.7 — Règles de détection. Chaque alerte renvoie à une fiche de INCIDENT-RESPONSE.md.
+# Seuils choisis pour le labo (voir RAPPORT-4.7-OBSERVABILITE.md, « Choix des seuils ») :
+# un utilisateur légitime se trompe rarement plus de 2 ou 3 fois de suite, et n'ouvre jamais
+# des dizaines de liens inexistants.
+groups:
+  - name: docvault-security
+    rules:
+      - alert: DocVaultBruteForceLogin
+        # 5 échecs ou plus en 2 minutes, tous comptes confondus, ou au moins un blocage 429 (DV-04).
+        expr: |
+          sum(increase(docvault_auth_login_total{result="failure"}[2m])) >= 5
+          or
+          sum(increase(docvault_auth_login_total{result="blocked"}[2m])) > 0
+        for: 0s
+        labels:
+          severity: high
+          playbook: IR-01
+        annotations:
+          summary: "Force brute probable sur /api/v1/auth/login"
+          description: "Rafale d'échecs de connexion ou blocage 429. Filtrer les journaux : event=auth.login_failed / auth.login_blocked, regrouper par ip et account."
+
+      - alert: DocVaultShareLinkEnumeration
+        # 10 liens inconnus ou plus en 2 minutes, ou un blocage par le garde-fou.
+        expr: |
+          sum(increase(docvault_share_link_access_total{result="not_found"}[2m])) >= 10
+          or
+          sum(increase(docvault_share_link_access_total{result="throttled"}[2m])) > 0
+        for: 0s
+        labels:
+          severity: high
+          playbook: IR-02
+        annotations:
+          summary: "Énumération de liens de partage publics"
+          description: "Rafale de 404 sur /api/v1/documents/public/:linkId. Filtrer les journaux : event=share.link_not_found / share.lookup_throttled, regrouper par ip."
+
+      - alert: DocVaultSharePassphraseGuessing
+        expr: sum(increase(docvault_share_link_access_total{result="bad_passphrase"}[5m])) >= 5
+        for: 0s
+        labels:
+          severity: medium
+          playbook: IR-02
+        annotations:
+          summary: "Phrases secrètes de lien public essayées en série"
+          description: "Au moins 5 mauvaises phrases secrètes en 5 minutes sur des liens existants."
+
+      - alert: DocVaultAccessDeniedSpike
+        # Accès anormal : série de 403 (tentatives IDOR, élévation de rôle).
+        expr: sum(increase(docvault_access_denied_total{status="403"}[5m])) >= 10
+        for: 0s
+        labels:
+          severity: medium
+          playbook: IR-03
+        annotations:
+          summary: "Série de refus d'accès (403)"
+          description: "Au moins 10 réponses 403 en 5 minutes. Filtrer les journaux : event=http.request status=403, regrouper par ip et route."
+
+      - alert: DocVaultBackendDown
+        expr: up{job="docvault-backend"} == 0
+        for: 30s
+        labels:
+          severity: high
+          playbook: IR-00
+        annotations:
+          summary: "L'API DocVault ne répond plus à Prometheus"
+          description: "La télémétrie est aveugle tant que l'API ne répond pas : vérifier docker compose ps et les journaux du backend."

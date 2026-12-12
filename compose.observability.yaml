@@ -1,0 +1,71 @@
+# 4.7 — Pile d'observabilité, ajoutée à la pile applicative :
+#   docker compose -f compose.yaml -f compose.observability.yaml up -d
+# Prometheus collecte /metrics sur le réseau interne et évalue les règles d'alerte ;
+# Grafana affiche le tableau de bord « DocVault — Sécurité ». Les deux interfaces sont
+# publiées sur 127.0.0.1 uniquement (accès par tunnel SSH), jamais sur le réseau.
+# Après le premier pull, épingler chaque image par digest (voir RAPPORT-4.7-OBSERVABILITE.md).
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 64
+    cpus: 0.5
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Mot de passe lu depuis un fichier monté (même principe que la clé maîtresse, 4.4).
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/docvault-security.json
+    secrets:
+      - grafana_admin_password
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    user: "472:0"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 384m
+    pids_limit: 128
+    cpus: 0.5
+
+secrets:
+  grafana_admin_password:
+    # Fichier local ignoré par Git (dossier secrets/). Le générer avec :
+    #   openssl rand -base64 24 > secrets/grafana_admin_password
+    file: ./secrets/grafana_admin_password
+
+volumes:
+  prometheus-data:
+  grafana-data:
