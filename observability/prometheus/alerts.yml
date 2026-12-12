@@ -17,7 +17,7 @@ groups:
           playbook: IR-01
         annotations:
           summary: "Force brute probable sur /api/v1/auth/login"
-          description: "Rafale d'échecs de connexion ou blocage 429. Filtrer les journaux : event=auth.login_failed / auth.login_blocked, regrouper par ip et account."
+          description: "Rafale d'échecs de connexion ou blocage 429. Filtrer les journaux : event=auth.login_failed / auth.login_rate_limited, regrouper par ip et account."
 
       - alert: DocVaultShareLinkEnumeration
         # 10 liens inconnus ou plus en 2 minutes, ou un blocage par le garde-fou.
