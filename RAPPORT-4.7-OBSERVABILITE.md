@@ -92,6 +92,7 @@ Preuves à joindre (dossier `preuves/`, non commité) :
 - **Adresse source peu fiable dans le labo.** Derrière NGINX dans Docker, toutes les requêtes viennent de la passerelle du réseau (limite déjà relevée pour DV-11). Le garde-fou et le verrouillage par adresse s'appliquent donc à tout le monde à la fois. Sur Kubernetes, il faudra préserver l'adresse cliente.
 - **Garde-fou en mémoire.** Il est perdu au redémarrage et ne serait pas partagé entre plusieurs réplicas. Une attaque répartie sur de nombreuses adresses passe sous le seuil par adresse ; l'alerte globale la voit, le blocage non.
 - **Journaux NGINX hors périmètre.** Le journal d'accès NGINX garde son format par défaut (non JSON) et contient le chemin complet, donc l'identifiant des liens publics. Le passer en JSON avec masquage demande de modifier `docker/nginx.conf` : à proposer au responsable de ce fichier.
+- **Double événement lors d'un blocage de connexion.** Le code existant de DV-04 (`auth.ts`) écrit déjà sa propre ligne `auth.login_blocked`, sans `ts` normalisé ni `request_id`. Pour ne pas modifier ce fichier, elle est conservée à côté de l'événement `auth.login_rate_limited` du module 4.7, qui porte l'identifiant de corrélation ; les analyses du plan de réponse s'appuient sur ce dernier.
 - **Quelques lignes non JSON au démarrage**, écrites par le code existant (`index.ts`, `db.ts`). Les commandes du plan de réponse les ignorent (`jq -R 'fromjson? | …'`).
 - **Pseudonyme sans sel.** `acct-…` cache l'adresse dans les journaux, mais quelqu'un qui connaît déjà l'adresse peut recalculer l'empreinte.
 - **`/metrics` sans authentification.** Il n'est protégé que par le réseau (non publié par NGINX). Sur Kubernetes, une NetworkPolicy doit le réserver à Prometheus.
@@ -109,5 +110,11 @@ L'assistant a vérifié en local : tests unitaires (6/6, dont le test existant d
 démarrée avec les trois scripts d'attaque (401 puis 429, 404 puis 429, 403), énumération sur
 `main` (lien trouvé) puis sur la branche (aucun lien), commandes `jq` du plan de réponse,
 `docker compose config`. Il n'a pas pu lancer les conteneurs Prometheus et Grafana.
-**À compléter par Amal :** ce que j'ai exécuté et vérifié moi-même sur ma VM (alertes réellement
-déclenchées, captures), et les écarts corrigés.
+**Vérifié par Amal Trabelsi sur sa VM (12/12/2026) :** pile complète lancée (backend, frontend,
+Prometheus, Grafana) ; force brute rejouée → 5 × 401 puis 429, alerte `DocVaultBruteForceLogin` en
+FIRING 6 s après le début de l'attaque ; énumération rejouée → 20 × 404 puis 429, 0 lien trouvé ;
+corrélation vérifiée (mêmes `request_id` dans la sortie du script et dans les journaux) ; exercice
+IR-01 déroulé de la détection au rétablissement (journal `preuves/4.7-journal-incident.md`) ; tests
+de non-régression DV-01 et DV-04 OK ; tableau de bord Grafana affiché pendant les attaques.
+Écart corrigé : la description de l'alerte de force brute citait un ancien nom d'événement
+(`auth.login_blocked` au lieu de `auth.login_rate_limited`).
